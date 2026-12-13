@@ -48,7 +48,7 @@ build_thirdparty() {
 
 build_tiny386() {
     mkdir -p out &&
-	cd linuxstart && make && cd .. && cp linuxstart/linuxstart.bin out/ &&
+	cd linuxstart && make && cd .. && cp linuxstart/linuxstart.bin linuxstart/linuxstart32.bin out/ &&
 	make \
 	     USE_GLIBC_FIX=y \
 	     USE_CPUABS=y \

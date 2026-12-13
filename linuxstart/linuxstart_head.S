@@ -47,7 +47,11 @@ _start32:
 
 .align 4
 _start64:
+#ifndef PURE32
 .incbin "linuxstart64.bin"
+#else
+1:      jmp 1b
+#endif
 #else
 _start:
         movl $0x00012000, %esp
