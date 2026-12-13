@@ -291,6 +291,50 @@ static void __sysenter(CPUAMD64 *cpu, int pl, int cs, bool comp32)
 	cpu->next_ip = REGi(2); \
 	return true;
 
+#define PUSHA_helper(BIT, BYTE) \
+	uword sp = lreg32(4); \
+	OptAddr meml1, meml2, meml3, meml4; \
+	OptAddr meml5, meml6, meml7, meml8; \
+	TRY(translate ## BIT(cpu, &meml1, 2, SEG_SS, (sp - BYTE * 1))); \
+	TRY(translate ## BIT(cpu, &meml2, 2, SEG_SS, (sp - BYTE * 2))); \
+	TRY(translate ## BIT(cpu, &meml3, 2, SEG_SS, (sp - BYTE * 3))); \
+	TRY(translate ## BIT(cpu, &meml4, 2, SEG_SS, (sp - BYTE * 4))); \
+	TRY(translate ## BIT(cpu, &meml5, 2, SEG_SS, (sp - BYTE * 5))); \
+	TRY(translate ## BIT(cpu, &meml6, 2, SEG_SS, (sp - BYTE * 6))); \
+	TRY(translate ## BIT(cpu, &meml7, 2, SEG_SS, (sp - BYTE * 7))); \
+	TRY(translate ## BIT(cpu, &meml8, 2, SEG_SS, (sp - BYTE * 8))); \
+	saddr ## BIT(&meml1, lreg ## BIT(0)); \
+	saddr ## BIT(&meml2, lreg ## BIT(1)); \
+	saddr ## BIT(&meml3, lreg ## BIT(2)); \
+	saddr ## BIT(&meml4, lreg ## BIT(3)); \
+	saddr ## BIT(&meml5, sp); \
+	saddr ## BIT(&meml6, lreg ## BIT(5)); \
+	saddr ## BIT(&meml7, lreg ## BIT(6)); \
+	saddr ## BIT(&meml8, lreg ## BIT(7)); \
+	set_sp(sp - BYTE * 8);
+#define PUSHA() PUSHA_helper(32, 4)
+
+#define POPA_helper(BIT, BYTE) \
+	uword sp = lreg32(4); \
+	OptAddr meml1, meml2, meml3, meml4; \
+	OptAddr meml5, meml6, meml7; \
+	TRY(translate ## BIT(cpu, &meml1, 1, SEG_SS, (sp + BYTE * 0))); \
+	TRY(translate ## BIT(cpu, &meml2, 1, SEG_SS, (sp + BYTE * 1))); \
+	TRY(translate ## BIT(cpu, &meml3, 1, SEG_SS, (sp + BYTE * 2))); \
+	TRY(translate ## BIT(cpu, &meml4, 1, SEG_SS, (sp + BYTE * 4))); \
+	TRY(translate ## BIT(cpu, &meml5, 1, SEG_SS, (sp + BYTE * 5))); \
+	TRY(translate ## BIT(cpu, &meml6, 1, SEG_SS, (sp + BYTE * 6))); \
+	TRY(translate ## BIT(cpu, &meml7, 1, SEG_SS, (sp + BYTE * 7))); \
+	sreg ## BIT(7, laddr ## BIT(&meml1)); \
+	sreg ## BIT(6, laddr ## BIT(&meml2)); \
+	sreg ## BIT(5, laddr ## BIT(&meml3)); \
+	sreg ## BIT(3, laddr ## BIT(&meml4)); \
+	sreg ## BIT(2, laddr ## BIT(&meml5)); \
+	sreg ## BIT(1, laddr ## BIT(&meml6)); \
+	sreg ## BIT(0, laddr ## BIT(&meml7)); \
+	set_sp(sp + BYTE * 8);
+#define POPA() POPA_helper(32, 4)
+
 #define modsib modsib_comp32
 #define modsib_off(a, b, c, d, e, f, g) modsib_comp32(a, b, c, d, e, f)
 #define __GE_helper8 __GE_helper8_comp32
@@ -311,9 +355,10 @@ static bool IRAM_ATTR_CPU_EXEC1 comp32_exec1(CPUAMD64 *cpu, int stepcount)
 #define eswitch(b)
 #define ecase(a)   f ## a
 #define ebreak     continue
+#undef edefault
 #define edefault \
 	f0x06: f0x07: f0x0e: f0x16: f0x17: f0x1e: f0x1f: \
-	f0x27: f0x2f: f0x37: f0x3f: f0x60: f0x61: f0x62: \
+	f0x27: f0x2f: f0x37: f0x3f: f0x62: \
 	f0x82: f0x9a: f0xc4: f0xc5: f0xc8: f0xce: f0xd4: \
 	f0xd5: f0xd6: /*f0xd7:*/ f0xe0: f0xe1: /*f0xe2:*/ \
 	f0xea: f0xf1
@@ -426,6 +471,8 @@ static bool IRAM_ATTR_CPU_EXEC1 comp32_exec1(CPUAMD64 *cpu, int stepcount)
 #include "amd64ins.def"
 I(C(0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47), PlusRegv, 0, INC)
 I(C(0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f), PlusRegv, 0, DEC)
+I(C(0x60), _,      0, PUSHA)
+I(C(0x61), _,      0, POPA)
 #undef I
 
 #undef CX
