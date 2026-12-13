@@ -9,3 +9,4 @@ cpui386_get_cycle
 cpui386_enable_fpu
 cpui386_get_excno
 cpui386_get_state
+cpui386_set_state

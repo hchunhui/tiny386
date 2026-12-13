@@ -100,7 +100,7 @@ static bool relay_iomem_write_string(void *o, u32 port, uint8_t *buf, int len)
 static void leg32_init(CPUAMD64 *cpu)
 {
 	CPUI386_CB *cbi386;
-	cpu->cpui386 = cpui386_new(6, (char *)cpu->phys_mem,
+	cpu->cpui386 = cpui386_new(cpu->gen, (char *)cpu->phys_mem,
 				   cpu->phys_mem_size, &cbi386);
 	cpui386_enable_fpu(cpu->cpui386);
 	cbi386->pic = &(cpu->cb);
@@ -183,8 +183,31 @@ static bool leg32_step(CPUAMD64 *cpu, int stepcount)
 			cpu->cr3 = state.cr3;
 			cpu->cr3_valid = true;
 			cpu->efer = state.efer;
+#ifdef AMD64_ENABLE_COMP32
+			cpu->comp32 = false; // XXX
+#endif
 			tlb_clear(cpu);
 		}
+		return true;
+	} else if (!(cpu->cr0 & CR0_PG)) {
+		leg32_init(cpu);
+		CPUI386_State state;
+		refresh_flags(cpu);
+		for (int i = 0; i < 8; i++)
+			state.gpr[i] = REGi(i);
+		for (int i = 0; i < 8; i++)
+			state.seg[i] = cpu->seg[i].sel;
+		state.ip = cpu->ip;
+		state.flags = cpu->flags;
+		state.gdt_base = cpu->gdt.base;
+		state.gdt_limit = cpu->gdt.limit;
+		state.idt_base = cpu->idt.base;
+		state.idt_limit = cpu->idt.limit;
+		state.cr0 = cpu->cr0;
+		state.cr2 = cpu->cr2;
+		state.cr3 = cpu->cr3;
+		state.efer = cpu->efer;
+		cpui386_set_state(cpu->cpui386, &state);
 		return true;
 	}
 	return false;

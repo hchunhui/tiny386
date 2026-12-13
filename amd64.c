@@ -90,6 +90,7 @@ struct CPUAMD64 {
 	bool intr;
 	CPU_CB cb;
 
+	int gen;
 	struct {
 		uword star, lstar, cstar, fmask;
 	} syscall;
@@ -98,6 +99,27 @@ struct CPUAMD64 {
 		u32 vendor[3];
 	} cpuid;
 
+#ifdef AMD64_ENABLE_COMP32
+	bool comp32, comp32_sw;
+	struct {
+		uword cs, eip, esp;
+	} sysenter;
+#define IN_COMP32() (cpu->comp32)
+#define COMP32_SWITCH() if (cpu->comp32_sw) { cpu->comp32_sw = false; return true; }
+#define COMP32_RDMSR() \
+	case 0x174: w = cpu->sysenter.cs; break; \
+	case 0x176: w = cpu->sysenter.eip; break; \
+	case 0x175: w = cpu->sysenter.esp; break;
+#define COMP32_WRMSR() \
+	case 0x174: cpu->sysenter.cs = w; break; \
+	case 0x176: cpu->sysenter.eip = w; break; \
+	case 0x175: cpu->sysenter.esp = w; break;
+#else
+#define IN_COMP32() false
+#define COMP32_SWITCH()
+#define COMP32_RDMSR() case 0x174: case 0x175: case 0x176: THROW(EX_GP, 0); break;
+#define COMP32_WRMSR() case 0x174: case 0x175: case 0x176: THROW(EX_GP, 0); break;
+#endif
 #ifdef AMD64_ENABLE_LEG32
 	void *cpui386;
 #endif
@@ -1215,10 +1237,16 @@ static bool set_seg(CPUAMD64 *cpu, int seg, int sel)
 	if (seg == SEG_CS) {
 		uword w1, w2;
 		TRY(read_desc(cpu, sel, &w1, &w2));
-		if (!(w2 & (1 << 21))) {
-			// TODO: 32bit compat mode
+		bool comp32 = !(w2 & (1 << 21));
+#ifndef AMD64_ENABLE_COMP32
+		if (comp32)
 			THROW(EX_GP, 0);
+#else
+		if (comp32 != cpu->comp32) {
+			cpu->comp32 = comp32;
+			cpu->comp32_sw = true;
 		}
+#endif
 		cpu->cpl = sel & 3;
 	}
 	return true;
@@ -2491,8 +2519,10 @@ noinline void IRAM_ATTR try_jcc8(CPUAMD64 *cpu)
 		u64 new_cr0 = lreg64(rm); \
 		if ((new_cr0 ^ cpu->cr0) & (CR0_PG | CR0_WP | 1)) \
 			tlb_clear(cpu); \
+		if (!(cpu->efer & 0x100) && !(cpu->cr0 & CR0_PG)) cpu->cr3_valid = false; \
 		new_cr0 |= 0x10; \
 		cpu->cr0 = new_cr0; \
+		if (!(cpu->cr0 & CR0_PG)) return true; \
 	} else if (reg == 2) { \
 		cpu->cr2 = lreg64(rm); \
 	} else if (reg == 3) { \
@@ -2519,10 +2549,12 @@ static bool call_isr(CPUAMD64 *cpu, int no, bool pusherr, int ext);
 
 #define IRET() \
 	TRY(pmret(cpu, opsz16, rex, 0, true)); \
-	if (cpu->intr && (cpu->flags & IF)) return true;
+	if (cpu->intr && (cpu->flags & IF)) return true; \
+	COMP32_SWITCH()
 
 #define RETFARw(i, li, _) \
 	TRY(pmret(cpu, opsz16, rex, li(i), false)); \
+	COMP32_SWITCH()
 
 #define RETFAR() RETFARw(0, limm, 0)
 
@@ -3182,16 +3214,6 @@ static bool call_isr(CPUAMD64 *cpu, int no, bool pusherr, int ext);
 	saddr64(&meml, cpu->next_ip); \
 	cpu->next_ip += d;
 
-#define CALLABSw(i, li, _) \
-	uword nip = li(i); \
-	uword sp = lreg64(4); \
-	TRY(translate16(cpu, &meml, 2, -1, (sp - 2))); \
-	set_sp(sp - 2); \
-	saddr16(&meml, cpu->next_ip); \
-	cpu->next_ip = nip;
-
-#define CALLABSd(i, li, _) CALLABSq(i, li, _) /* can't encode 32-bit opsz */
-
 #define CALLABSq(i, li, _) \
 	uword nip = li(i); \
 	uword sp = lreg64(4); \
@@ -3548,7 +3570,7 @@ static uint64_t get_nticks()
 	if (cpu->cpl != 0) THROW(EX_GP, 0); \
 	u64 w = (((u64) REGi(2)) << 32) | (REGi(0) & 0xffffffff); \
 	switch (REGi(1)) { \
-	case 0xc0000080: cpu->efer = w; break; \
+	case 0xc0000080: cpu->efer = w; if (!(w & 0x100)) return true; break; \
 	case 0xc0000081: cpu->syscall.star = w; break; \
 	case 0xc0000082: cpu->syscall.lstar = w; break; \
 	case 0xc0000083: cpu->syscall.cstar = w; break; \
@@ -3556,7 +3578,7 @@ static uint64_t get_nticks()
 	case 0xc0000100: cpu->fs_base = w; break; \
 	case 0xc0000101: cpu->gs_base = w; break; \
 	case 0xc0000102: cpu->kernel_gs_base = w; break; \
-	case 0x174: case 0x175: case 0x176: THROW(EX_GP, 0); break; \
+	COMP32_WRMSR() \
 	default: cpu_debug(cpu); THROW(EX_GP, 0); \
 	}
 
@@ -3572,31 +3594,30 @@ static uint64_t get_nticks()
 	case 0xc0000100: w = cpu->fs_base; break; \
 	case 0xc0000101: w = cpu->gs_base; break; \
 	case 0xc0000102: w = cpu->kernel_gs_base; break; \
-	case 0x174: case 0x175: case 0x176: THROW(EX_GP, 0); break; \
+	COMP32_RDMSR() \
 	default: cpu_debug(cpu); THROW(EX_GP, 0); \
 	} \
 	REGi(0) = w & 0xffffffff; REGi(2) = w >> 32;
 
 #define SYSCALL() \
 	REGi(1) = cpu->next_ip; \
-	cpu->next_ip = cpu->syscall.lstar; \
+	cpu->next_ip = IN_COMP32() ? cpu->syscall.cstar : cpu->syscall.lstar; \
 	REGi(11) = cpu->flags; \
 	cpu->flags &= ~cpu->syscall.fmask; \
 	int sel = (cpu->syscall.star >> 32) & 0xfffc; \
 	TRY(set_seg(cpu, SEG_CS, sel)); \
-	TRY(set_seg(cpu, SEG_SS, sel + 8));
+	TRY(set_seg(cpu, SEG_SS, sel + 8)); \
+	COMP32_SWITCH()
 
 #define SYSRET() \
 	if (cpu->cpl) THROW(EX_GP, 0); \
-	if (rex & REX_W) { \
-		cpu->next_ip = REGi(1); \
-		cpu->flags = (REGi(11) & 0x3c7fd7) | 2; \
-		int sel = ((cpu->syscall.star >> 48) & 0xffff) | 3; \
-		TRY(set_seg(cpu, SEG_CS, sel + 16)); \
-		TRY(set_seg(cpu, SEG_SS, sel + 8)); \
-	} else { \
-		/* out of spec */ THROW(EX_GP, 0); \
-	}
+	cpu->next_ip = REGi(1); \
+	if (!(rex & REX_W)) REGi(1) &= 0xffffffff; \
+	cpu->flags = (REGi(11) & 0x3c7fd7) | 2; \
+	int sel = ((cpu->syscall.star >> 48) & 0xffff) | 3; \
+	TRY(set_seg(cpu, SEG_CS, sel + ((rex & REX_W) ? 16 :0))); \
+	TRY(set_seg(cpu, SEG_SS, sel + 8)); \
+	COMP32_SWITCH()
 
 #if defined(I386_ENABLE_MMX) || defined(I386_ENABLE_SSE)
 #define SIMD_i386_c
@@ -4193,6 +4214,7 @@ static bool pmret(CPUAMD64 *cpu, bool opsz16, int rex, int off, bool isiret)
 	int newcs;
 	uword newflags = 0; // make the compiler happy
 	if ((rex & REX_W) || !isiret) {
+		if (rex & REX_W) {
 		/* ip */ TRY(translate(cpu, &meml1, 1, -1, sp, 8, 0));
 		/* cs */ TRY(translate(cpu, &meml2, 1, -1, (sp + 8), 2, 0));
 		if (isiret) {
@@ -4201,6 +4223,12 @@ static bool pmret(CPUAMD64 *cpu, bool opsz16, int rex, int off, bool isiret)
 		}
 		newip = laddr64(&meml1);
 		newcs = laddr16(&meml2);
+		} else {
+		/* ip */ TRY(translate(cpu, &meml1, 1, -1, sp, 4, 0));
+		/* cs */ TRY(translate(cpu, &meml2, 1, -1, (sp + 4), 2, 0));
+		newip = laddr32(&meml1);
+		newcs = laddr16(&meml2);
+		}
 
 		if (isiret) {
 			uword mask = 0;
@@ -4233,13 +4261,14 @@ static bool pmret(CPUAMD64 *cpu, bool opsz16, int rex, int off, bool isiret)
 			cpu->next_ip = newip;
 			cpu->cc.mask = 0;
 		} else {
+#ifndef AMD64_ENABLE_COMP32
 			// We don't support 32bit compat mode and
 			// legacy mode for now. But linux kernel < 6.6
 			// jumps to a 32bit trampoline in early
 			// booting process, for changing 4/5-level
 			// paging mode, even if it doesn't have to.
 			// The workaround is to ignore the far jump.
-			if (!cpu->cr3_valid) {
+			if (REGi(7) == cpu->next_ip) {
 				uword w1, w2;
 				TRY(read_desc(cpu, newcs, &w1, &w2));
 				if (!(w2 & (1 << 21))) {
@@ -4249,7 +4278,7 @@ static bool pmret(CPUAMD64 *cpu, bool opsz16, int rex, int off, bool isiret)
 					return true;
 				}
 			}
-
+#endif
 			// out of spec
 			if (cpu->cpl != (newcs & 3))
 				THROW(EX_GP, 0);
@@ -4266,6 +4295,10 @@ static bool pmret(CPUAMD64 *cpu, bool opsz16, int rex, int off, bool isiret)
 
 #ifdef AMD64_ENABLE_LEG32
 #include "amd64_leg32.inc"
+#endif
+
+#ifdef AMD64_ENABLE_COMP32
+#include "amd64_comp32.inc"
 #endif
 
 void cpuamd64_step(CPUAMD64 *cpu, int stepcount)
@@ -4287,8 +4320,12 @@ void cpuamd64_step(CPUAMD64 *cpu, int stepcount)
 		usleep(1);
 		return;
 	}
-
+#ifdef AMD64_ENABLE_COMP32
+	int ret = IN_COMP32() ?
+		comp32_exec1(cpu, stepcount) : cpu_exec1(cpu, stepcount);
+#else
 	int ret = cpu_exec1(cpu, stepcount);
+#endif
 	cpu->ifetch.paddr = 0;
 	if (!ret) {
 		bool pusherr = false;
@@ -4385,6 +4422,8 @@ void cpuamd64_reset(CPUAMD64 *cpu)
 void cpuamd64_reset_pm(CPUAMD64 *cpu, uint32_t start_addr)
 {
 	cpuamd64_reset(cpu);
+	cpu->efer |= 0x100;
+	cpu->cr0 |= CR0_PG;
 #ifdef AMD64_ENABLE_LEG32
 	leg32_free(cpu);
 #endif
@@ -4429,10 +4468,11 @@ void cpuamd64_set_vendor(CPUAMD64 *cpu, const char *p)
 	cpu->cpuid.vendor[2] = p[8] | (p[9] << 8) | (p[10] << 16) | (p[11] << 24);
 }
 
-CPUAMD64 *cpuamd64_new(int _, char *phys_mem, long phys_mem_size, CPU_CB **cb)
+CPUAMD64 *cpuamd64_new(int gen, char *phys_mem, long phys_mem_size, CPU_CB **cb)
 {
 	CPUAMD64 *cpu = malloc(sizeof(CPUAMD64));
 	memset(cpu, 0, sizeof(CPUAMD64));
+	cpu->gen = gen;
 	cpu->flags_mask = EFLAGS_MASK_586;
 
 	cpu->tlb.size = tlb_size;

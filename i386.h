@@ -60,6 +60,7 @@ typedef struct {
 } CPUI386_State;
 
 void cpui386_get_state(CPUI386 *cpu, CPUI386_State *state);
+void cpui386_set_state(CPUI386 *cpu, CPUI386_State *state);
 int cpui386_get_excno(CPUI386 *cpu);
 
 CPUI386 *cpui386_new(int gen, char *phys_mem, long phys_mem_size, CPU_CB **cb);

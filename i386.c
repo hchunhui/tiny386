@@ -114,14 +114,14 @@ struct CPUI386 {
 #define INIT_LM_EFER(cpu) ((cpu)->lm.efer = 0)
 #define GET_LM_EFER(cpu) ((cpu)->lm.efer)
 #define SET_LM_EFER(cpu, x) ((cpu)->lm.efer = (x))
-#define CPUID_LM0_2 0x2048
+#define CPUID_LM1_2 0x2048
 #define CPUID_LM80_0 0x80000004
 #define CPUID_LM81_2 ((1<<29) | (1<<11))
 #else
 #define INIT_LM_EFER(cpu)
 #define GET_LM_EFER(cpu) 0
-#define SET_LM_EFER(cpu, x) THROW(EX_GP, 0)
-#define CPUID_LM0_2 0
+#define SET_LM_EFER(cpu, x)
+#define CPUID_LM1_2 0
 #define CPUID_LM80_0 0
 #define CPUID_LM81_2 0
 #endif
@@ -574,7 +574,7 @@ static int pte_lookup[2][4][2][2] = { //[wp != 0][(pte >> 1) & 3][cpl == 3][rwm 
 
 static bool IRAM_ATTR tlb_refill(CPUI386 *cpu, struct tlb_entry *ent, uword lpgno)
 {
-	if (unlikely(GET_LM_EFER(cpu))) {
+	if (unlikely(GET_LM_EFER(cpu) & 0x100)) {
 		static u8 _[8];
 		ent->lpgno = lpgno;
 		ent->xaddr = 0;
@@ -3818,19 +3818,21 @@ static bool verrw_helper(CPUI386 *cpu, int sel, int wr, int *zf)
 			REGi(2) |= CPUID_SIMD_FEATURE; \
 			REGi(1) |= CPUID_SIMD_FEATURE2; \
 		} \
-		REGi(2) |= CPUID_LM0_2; \
+		if (cpu->gen == 15) REGi(2) |= CPUID_LM1_2; \
 		break; \
 	case 0x80000000: \
-		REGi(0) = CPUID_LM80_0; \
+		REGi(0) = 0; \
 		REGi(3) = 0; \
 		REGi(2) = 0; \
 		REGi(1) = 0; \
+		if (cpu->gen == 15) REGi(0) = CPUID_LM80_0; \
 		break; \
 	case 0x80000001: \
 		REGi(0) = 0; \
 		REGi(3) = 0; \
-		REGi(2) = CPUID_LM81_2; \
+		REGi(2) = 0; \
 		REGi(1) = 1; \
+		if (cpu->gen == 15) REGi(2) = CPUID_LM81_2; \
 		break; \
 	default: \
 		REGi(0) = 0; \
@@ -5312,7 +5314,7 @@ CPUI386 *cpui386_new(int gen, char *phys_mem, long phys_mem_size, CPU_CB **cb)
 	switch (gen) {
 	case 3: cpu->flags_mask = EFLAGS_MASK_386; break;
 	case 4: cpu->flags_mask = EFLAGS_MASK_486; break;
-	case 5: case 6: cpu->flags_mask = EFLAGS_MASK_586; break;
+	case 5: case 6: case 15: cpu->flags_mask = EFLAGS_MASK_586; break;
 	default: assert(false);
 	}
 	cpu->gen = gen;
@@ -5380,6 +5382,35 @@ void cpui386_get_state(CPUI386 *cpu, CPUI386_State *state)
 	state->cr2 = cpu->cr2;
 	state->cr3 = cpu->cr3;
 	state->efer = GET_LM_EFER(cpu);
+}
+
+void cpui386_set_state(CPUI386 *cpu, CPUI386_State *state)
+{
+	cpu->cc.mask = 0;
+	for (int i = 0; i < 8; i++)
+		REGi(i) = state->gpr[i];
+	for (int i = 0; i < 8; i++) {
+		cpu->seg[i].sel = state->seg[i];
+		// XXX
+		cpu->seg[i].base = 0;
+		cpu->seg[i].limit = 0xffffffff;
+		cpu->seg[i].flags = SEG_D_BIT;
+	}
+	cpu->code16 = false;
+	cpu->sp_mask = 0xffffffff;
+	cpu->ip = cpu->next_ip = state->ip;
+	cpu->cc.mask = 0;
+	cpu->flags = state->flags;
+	cpu->gdt.base = state->gdt_base;
+	cpu->gdt.limit = state->gdt_limit;
+	cpu->idt.base = state->idt_base;
+	cpu->idt.limit = state->idt_limit;
+	cpu->cr0 = state->cr0;
+	cpu->cr2 = state->cr2;
+	cpu->cr3 = state->cr3;
+	SET_LM_EFER(cpu, state->efer);
+	cpu->cpl = cpu->seg[SEG_CS].sel & 3;
+	tlb_clear(cpu);
 }
 
 int cpui386_get_excno(CPUI386 *cpu)
