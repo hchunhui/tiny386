@@ -2620,14 +2620,22 @@ static bool call_isr(CPUAMD64 *cpu, int no, bool pusherr, int ext);
 	uword sp = lreg64(4); \
 	uword val = sext8(la(a)); \
 	if (unlikely(opsz16)) { \
-		THROW(EX_UD, 0); \
+		TRY(translate16(cpu, &meml1, 2, -1, (sp - 2))); \
+		set_sp(sp - 2); \
+		saddr16(&meml1, val); \
 	} else { \
 		TRY(translate64(cpu, &meml1, 2, -1, (sp - 8))); \
 		set_sp(sp - 8); \
 		saddr64(&meml1, val); \
 	}
 
-#define PUSHw(a, la, sa) THROW(EX_UD, 0);
+#define PUSHw(a, la, sa) \
+	OptAddr meml1; \
+	uword sp = lreg64(4); \
+	uword val = sext16(la(a)); \
+	TRY(translate16(cpu, &meml1, 2, -1, (sp - 2))); \
+	set_sp(sp - 2); \
+	saddr16(&meml1, val);
 
 #define PUSHd(a, la, sa) \
 	OptAddr meml1; \
@@ -2686,7 +2694,12 @@ static bool call_isr(CPUAMD64 *cpu, int no, bool pusherr, int ext);
 
 #define PUSHF() \
 	if (unlikely(opsz16)) { \
-		THROW(EX_UD, 0); \
+		uword sp = lreg64(4); \
+		TRY(translate16(cpu, &meml, 2, -1, (sp - 2))); \
+		refresh_flags(cpu); \
+		cpu->cc.mask = 0; \
+		set_sp(sp - 2); \
+		saddr16(&meml, cpu->flags & ~(RF | VM)); \
 	} else { \
 		uword sp = lreg64(4); \
 		TRY(translate64(cpu, &meml, 2, -1, (sp - 8))); \
@@ -2723,7 +2736,10 @@ static bool call_isr(CPUAMD64 *cpu, int no, bool pusherr, int ext);
 
 #define PUSHSeg(seg) \
 	if (unlikely(opsz16)) { \
-		THROW(EX_UD, 0); \
+		uword sp = lreg64(4); \
+		TRY(translate16(cpu, &meml, 2, -1, (sp - 2))); \
+		set_sp(sp - 2); \
+		saddr16(&meml, lseg(seg)); \
 	} else { \
 		uword sp = lreg64(4); \
 		TRY(translate16(cpu, &meml, 2, -1, (sp - 8))); \
@@ -3139,6 +3155,26 @@ static bool call_isr(CPUAMD64 *cpu, int no, bool pusherr, int ext);
 	} else { \
 		sreg64(1, lreg64(1) - 1); \
 		if (lreg64(1)) cpu->next_ip += d; \
+	}
+
+#define LOOPEb(i, li, _) \
+	sword d = sext8(li(i)); \
+	if (adsz32) { \
+		sreg32(1, lreg32(1) - 1); \
+		if (lreg32(1) && get_ZF(cpu)) cpu->next_ip += d; \
+	} else { \
+		sreg64(1, lreg64(1) - 1); \
+		if (lreg64(1) && get_ZF(cpu)) cpu->next_ip += d; \
+	}
+
+#define LOOPNEb(i, li, _) \
+	sword d = sext8(li(i)); \
+	if (adsz32) { \
+		sreg32(1, lreg32(1) - 1); \
+		if (lreg32(1) && !get_ZF(cpu)) cpu->next_ip += d; \
+	} else { \
+		sreg64(1, lreg64(1) - 1); \
+		if (lreg64(1) && !get_ZF(cpu)) cpu->next_ip += d; \
 	}
 
 #define COND() \
@@ -3669,7 +3705,7 @@ static bool IRAM_ATTR_CPU_EXEC1 cpu_exec1(CPUAMD64 *cpu, int stepcount)
 	f0x06: f0x07: f0x0e: f0x16: f0x17: f0x1e: f0x1f: \
 	f0x27: f0x2f: f0x37: f0x3f: f0x60: f0x61: f0x62: \
 	f0x82: f0x9a: f0xc4: f0xc5: f0xc8: f0xce: f0xd4: \
-	f0xd5: f0xd6: /*f0xd7:*/ f0xe0: f0xe1: /*f0xe2:*/ \
+	f0xd5: f0xd6: \
 	f0xea: f0xf1
 #define default_ud THROW0(EX_UD)
 #undef CX
