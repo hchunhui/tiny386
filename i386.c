@@ -1565,16 +1565,7 @@ static inline void clear_segs(CPUI386 *cpu)
 		INST ## d(imm32, limm, 0) \
 	}
 
-#define Jv(rwm, INST) \
-	if (opsz16) { \
-		u16 imm16; \
-		TRY(fetch16(cpu, &imm16)); \
-		INST ## w(imm16, limm, 0); \
-	} else { \
-		u32 imm32; \
-		TRY(fetch32(cpu, &imm32)); \
-		INST ## d(imm32, limm, 0); \
-	}
+#define Jv Iv
 #define Av Iv
 
 #define Ap(rwm, INST) \
@@ -2139,7 +2130,7 @@ noinline void IRAM_ATTR try_jcc8(CPUI386 *cpu)
 	sreg8(4, src1 % src2);
 
 #define DIVw(a, la, sa) \
-	uword src1 = lreg16(0) | (lreg16(2)<< 16); \
+	uword src1 = lreg16(0) | (((uword) lreg16(2)) << 16); \
 	uword src2 = la(a); \
 	if (src2 == 0) THROW0(EX_DE); \
 	uword res = src1 / src2; \
