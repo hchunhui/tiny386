@@ -2325,7 +2325,7 @@ noinline void IRAM_ATTR try_jcc8(CPUAMD64 *cpu)
 	sreg8(4, src1 % src2);
 
 #define DIVw(a, la, sa) \
-	uword src1 = lreg16(0) | (lreg16(2)<< 16); \
+	uword src1 = lreg16(0) | (((uword) lreg16(2)) << 16); \
 	uword src2 = la(a); \
 	if (src2 == 0) THROW0(EX_DE); \
 	uword res = src1 / src2; \
