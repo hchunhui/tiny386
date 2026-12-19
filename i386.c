@@ -92,7 +92,7 @@ struct CPUI386 {
 	} tlb;
 
 	u8 *phys_mem;
-	long phys_mem_size;
+	u32 phys_mem_last;
 
 	long cycle;
 
@@ -763,7 +763,7 @@ static u8 IRAM_ATTR load8(CPUI386 *cpu, OptAddr *res)
 	uword addr = res->addr1;
 	if (in_iomem(addr) && cpu->cb.iomem_read8)
 		return cpu->cb.iomem_read8(cpu->cb.iomem, addr);
-	if (unlikely(addr >= cpu->phys_mem_size)) {
+	if (unlikely(addr > cpu->phys_mem_last)) {
 		return 0;
 	}
 	return pload8(cpu, addr);
@@ -773,7 +773,7 @@ static u16 IRAM_ATTR load16(CPUI386 *cpu, OptAddr *res)
 {
 	if (in_iomem(res->addr1) && cpu->cb.iomem_read16)
 		return cpu->cb.iomem_read16(cpu->cb.iomem, res->addr1);
-	if (unlikely(res->addr1 >= cpu->phys_mem_size)) {
+	if (unlikely(res->addr1 > cpu->phys_mem_last)) {
 		return 0;
 	}
 	if (likely(res->res == ADDR_OK1))
@@ -786,7 +786,7 @@ static u32 IRAM_ATTR load32(CPUI386 *cpu, OptAddr *res)
 {
 	if (in_iomem(res->addr1) && cpu->cb.iomem_read32)
 		return cpu->cb.iomem_read32(cpu->cb.iomem, res->addr1);
-	if (unlikely(res->addr1 >= cpu->phys_mem_size)) {
+	if (unlikely(res->addr1 > cpu->phys_mem_last)) {
 		return 0;
 	}
 	if (likely(res->res == ADDR_OK1)) {
@@ -813,7 +813,7 @@ static void IRAM_ATTR store8(CPUI386 *cpu, OptAddr *res, u8 val)
 		cpu->cb.iomem_write8(cpu->cb.iomem, addr, val);
 		return;
 	}
-	if (unlikely(addr >= cpu->phys_mem_size)) {
+	if (unlikely(addr > cpu->phys_mem_last)) {
 		return;
 	}
 	pstore8(cpu, addr, val);
@@ -825,7 +825,7 @@ static void IRAM_ATTR store16(CPUI386 *cpu, OptAddr *res, u16 val)
 		cpu->cb.iomem_write16(cpu->cb.iomem, res->addr1, val);
 		return;
 	}
-	if (unlikely(res->addr1 >= cpu->phys_mem_size)) {
+	if (unlikely(res->addr1 > cpu->phys_mem_last)) {
 		return;
 	}
 	if (likely(res->res == ADDR_OK1)) {
@@ -842,7 +842,7 @@ static void IRAM_ATTR store32(CPUI386 *cpu, OptAddr *res, u32 val)
 		cpu->cb.iomem_write32(cpu->cb.iomem, res->addr1, val);
 		return;
 	}
-	if (unlikely(res->addr1 >= cpu->phys_mem_size)) {
+	if (unlikely(res->addr1 > cpu->phys_mem_last)) {
 		return;
 	}
 	if (likely(res->res == ADDR_OK1)) {
@@ -902,12 +902,12 @@ static bool IRAM_ATTR peek8(CPUI386 *cpu, u8 *val)
 		*val = cpu->cb.iomem_read8(cpu->cb.iomem, paddr);
 		return true;
 	}
-	if (unlikely(paddr >= cpu->phys_mem_size)) {
+	if (unlikely(paddr > cpu->phys_mem_last)) {
 		*val = 0;
 		return true;
 	}
 	*val = pload8(cpu, paddr);
-	if (likely(paddr < cpu->phys_mem_size - 4096 && !in_iomem(paddr + 16))) {
+	if (likely(paddr <= cpu->phys_mem_last - 4096 && !in_iomem(paddr + 16))) {
 		cpu->ifetch.laddr = laddr & (~4095ul);
 		cpu->ifetch.xaddr = paddr ^ laddr;
 	}
@@ -2776,7 +2776,7 @@ static bool call_isr(CPUI386 *cpu, int no, bool pusherr, int ext);
 			count = countd; \
 		if (cpu->cb.iomem_write_string && in_iomem(memld.addr1) && \
 		    dir > 0  && in_iomem(memld.addr1 + count - 1) && \
-		    (memls.addr1 | 4095) < cpu->phys_mem_size && \
+		    (memls.addr1 | 4095) <= cpu->phys_mem_last && \
 		    !in_iomem(memls.addr1) && !in_iomem(memls.addr1 | 4095)) { \
 			if (cpu->cb.iomem_write_string( \
 				    cpu->cb.iomem, memld.addr1, \
@@ -2885,7 +2885,7 @@ static bool call_isr(CPUI386 *cpu, int no, bool pusherr, int ext);
 		if (countd < count) \
 			count = countd; \
 		if (cpu->cb.io_read_string && dir > 0 && \
-		    (memld.addr1 | 4095) < cpu->phys_mem_size && \
+		    (memld.addr1 | 4095) <= cpu->phys_mem_last && \
 		    !in_iomem(memld.addr1) && !in_iomem(memld.addr1 | 4095)) { \
 			int count1 = cpu->cb.io_read_string( \
 				cpu->cb.io, lreg16(2), \
@@ -2948,7 +2948,7 @@ static bool call_isr(CPUI386 *cpu, int no, bool pusherr, int ext);
 		if (counts < count) \
 			count = counts; \
 		if (cpu->cb.io_write_string && dir > 0 && \
-		    (memls.addr1 | 4095) < cpu->phys_mem_size && \
+		    (memls.addr1 | 4095) <= cpu->phys_mem_last && \
 		    !in_iomem(memls.addr1) && !in_iomem(memls.addr1 | 4095)) { \
 			int count1 = cpu->cb.io_write_string( \
 				cpu->cb.io, lreg16(2), \
@@ -5299,7 +5299,7 @@ long IRAM_ATTR cpui386_get_cycle(CPUI386 *cpu)
 	return cpu->cycle;
 }
 
-CPUI386 *cpui386_new(int gen, char *phys_mem, long phys_mem_size, CPU_CB **cb)
+CPUI386 *cpui386_new(int gen, char *phys_mem, int64_t phys_mem_size, CPU_CB **cb)
 {
 	CPUI386 *cpu = malloc(sizeof(CPUI386));
 	switch (gen) {
@@ -5324,7 +5324,7 @@ CPUI386 *cpui386_new(int gen, char *phys_mem, long phys_mem_size, CPU_CB **cb)
 #endif
 
 	cpu->phys_mem = (u8 *) phys_mem;
-	cpu->phys_mem_size = phys_mem_size;
+	cpu->phys_mem_last = phys_mem_size - 1;
 
 	cpu->cycle = 0;
 
@@ -5476,4 +5476,25 @@ static void cpu_debug(CPUI386 *cpu)
 	cpu->excno = excno;
 	cpu->excerr = excerr;
 	nest--;
+}
+
+bool cpui386_exec(CPUI386 *cpu, int stepcount)
+{
+	bool ret = cpu_exec1(cpu, stepcount);
+	cpu->ifetch.paddr = 0;
+	if (ret)
+		cpu->ip = cpu->next_ip;
+	else
+		cpu->next_ip = cpu->ip;
+	return ret;
+}
+
+bool cpui386_load_seg(CPUI386 *cpu, int seg, int sel)
+{
+	return set_seg(cpu, seg, sel);
+}
+
+u32 cpui386_get_excerr(CPUI386 *cpu)
+{
+	return cpu->excerr;
 }
