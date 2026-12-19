@@ -113,10 +113,8 @@ static int pit_get_out1(PITChannelState *s, uint32_t current_time)
 		out = (d < s->count);
 		break;
 	case 2:
-		if ((d % s->count) == 0 && d != 0)
-			out = 1;
-		else
-			out = 0;
+		/* high but for the last clock of each period */
+		out = (d % s->count) != s->count - 1;
 		break;
 	case 3:
 		out = (d % s->count) < ((s->count + 1) >> 1);
