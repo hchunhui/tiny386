@@ -92,7 +92,7 @@ struct CPUI386 {
 	} tlb;
 
 	u8 *phys_mem;
-	long phys_mem_size;
+	int64_t phys_mem_size;
 
 	long cycle;
 
@@ -5299,7 +5299,7 @@ long IRAM_ATTR cpui386_get_cycle(CPUI386 *cpu)
 	return cpu->cycle;
 }
 
-CPUI386 *cpui386_new(int gen, char *phys_mem, long phys_mem_size, CPU_CB **cb)
+CPUI386 *cpui386_new(int gen, char *phys_mem, int64_t phys_mem_size, CPU_CB **cb)
 {
 	CPUI386 *cpu = malloc(sizeof(CPUI386));
 	switch (gen) {
@@ -5476,4 +5476,25 @@ static void cpu_debug(CPUI386 *cpu)
 	cpu->excno = excno;
 	cpu->excerr = excerr;
 	nest--;
+}
+
+bool cpui386_exec(CPUI386 *cpu, int stepcount)
+{
+	bool ret = cpu_exec1(cpu, stepcount);
+	cpu->ifetch.paddr = 0;
+	if (ret)
+		cpu->ip = cpu->next_ip;
+	else
+		cpu->next_ip = cpu->ip;
+	return ret;
+}
+
+bool cpui386_load_seg(CPUI386 *cpu, int seg, int sel)
+{
+	return set_seg(cpu, seg, sel);
+}
+
+u32 cpui386_get_excerr(CPUI386 *cpu)
+{
+	return cpu->excerr;
 }
