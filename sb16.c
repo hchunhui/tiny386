@@ -123,6 +123,10 @@ struct SB16State {
     int nzero;
 
     int left_till_irq;
+    /* a single-cycle block shorter than 10 ms: its interrupt when its
+       playing time is over, not when the sound buffer has its bytes */
+    int irq_wait;
+    uint32_t irq_due;
 
     int dma_running;
     int bytes_per_second;
@@ -225,6 +229,19 @@ static void control (SB16State *s, int hold)
     }
 }
 
+uint32_t get_uticks();
+/* a block starts: when it ends, if that is within 10 ms */
+static void block_end (SB16State *s)
+{
+    uint32_t us = 0;
+
+    if (s->bytes_per_second > 0 && s->block_size > 0) {
+        us = (uint64_t) s->block_size * 1000000 / s->bytes_per_second;
+    }
+    s->irq_wait = 0;
+    s->irq_due = get_uticks() + (us < 10000 ? us : 0);
+}
+
 #if 0
 static void aux_timer (void *opaque)
 {
@@ -280,6 +297,7 @@ static void dma_cmd8 (SB16State *s, int mask, int dma_len)
     s->freq >>= s->fmt_stereo;
     s->left_till_irq = s->block_size;
     s->bytes_per_second = (s->freq << s->fmt_stereo);
+    block_end (s);
     /* s->highspeed = (mask & DMA8_HIGH) != 0; */
     s->dma_auto = (mask & DMA8_AUTO) != 0;
     s->align = (1 << s->fmt_stereo) - 1;
@@ -362,6 +380,7 @@ static void dma_cmd (SB16State *s, uint8_t cmd, uint8_t d0, int dma_len)
     s->left_till_irq = s->block_size;
 
     s->bytes_per_second = (s->freq << s->fmt_stereo) << (s->fmt_bits == 16);
+    block_end (s);
     s->highspeed = 0;
     s->align = (1 << (s->fmt_stereo + (s->fmt_bits == 16))) - 1;
     if (s->block_size & s->align) {
@@ -904,6 +923,7 @@ static void reset (SB16State *s)
     s->in_index = 0;
     s->out_data_len = 0;
     s->left_till_irq = 0;
+    s->irq_wait = 0;
     s->needed_bytes = 0;
     s->block_size = -1;
     s->nzero = 0;
@@ -1255,6 +1275,18 @@ static int SB_read_DMA (void *opaque, int nchan, int dma_pos, int dma_len)
         s->left_till_irq = s->block_size;
     }
 
+    if (s->irq_wait) {
+        if (get_uticks() - s->irq_due >= 0x80000000) {
+            return dma_pos;
+        }
+        s->irq_wait = 0;
+        s->mixer_regs[0x82] |= (nchan & 4) ? 2 : 1;
+        s->set_irq(s->pic, s->irq, 1);
+        control (s, 0);
+        speaker (s, 0);
+        return dma_pos;
+    }
+
     if (s->voice) {
         free = s->audio_free & ~s->align;
         if ((free <= 0) || !dma_len) {
@@ -1284,11 +1316,15 @@ static int SB_read_DMA (void *opaque, int nchan, int dma_pos, int dma_len)
     s->left_till_irq -= written;
 
     if (s->left_till_irq <= 0) {
-        s->mixer_regs[0x82] |= (nchan & 4) ? 2 : 1;
-        s->set_irq(s->pic, s->irq, 1);
-        if (s->dma_auto == 0) {
-            control (s, 0);
-            speaker (s, 0);
+        if (s->dma_auto == 0 && get_uticks() - s->irq_due >= 0x80000000) {
+            s->irq_wait = 1;
+        } else {
+            s->mixer_regs[0x82] |= (nchan & 4) ? 2 : 1;
+            s->set_irq(s->pic, s->irq, 1);
+            if (s->dma_auto == 0) {
+                control (s, 0);
+                speaker (s, 0);
+            }
         }
     }
 
