@@ -3610,7 +3610,7 @@ static uint64_t get_nticks()
 	case 0xc0000101: cpu->gs_base = w; break; \
 	case 0xc0000102: cpu->kernel_gs_base = w; break; \
 	COMP32_WRMSR() \
-	default: cpu_debug(cpu); THROW(EX_GP, 0); \
+	default: cpu_debug(cpu); \
 	}
 
 #define RDMSR() \
@@ -3626,7 +3626,7 @@ static uint64_t get_nticks()
 	case 0xc0000101: w = cpu->gs_base; break; \
 	case 0xc0000102: w = cpu->kernel_gs_base; break; \
 	COMP32_RDMSR() \
-	default: cpu_debug(cpu); THROW(EX_GP, 0); \
+	default: cpu_debug(cpu); \
 	} \
 	REGi(0) = w & 0xffffffff; REGi(2) = w >> 32;
 
