@@ -27,7 +27,7 @@ struct CPUKVM {
 	struct kvm_coalesced_mmio_ring *coalesced_mmio_ring;
 
 	char *phys_mem;
-	long phys_mem_size;
+	int64_t phys_mem_size;
 	long cycle;
 
 	bool intr;
@@ -147,7 +147,7 @@ void cpukvm_set_gpr(CPUKVM *cpu, int i, u32 val)
 	}
 }
 
-CPUKVM *cpukvm_new(char *phys_mem, long phys_mem_size, CPU_CB **cb)
+CPUKVM *cpukvm_new(char *phys_mem, int64_t phys_mem_size, CPU_CB **cb)
 {
 	CPUKVM *cpu = malloc(sizeof(CPUKVM));
 	memset(cpu, 0, sizeof(CPUKVM));

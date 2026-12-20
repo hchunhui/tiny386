@@ -45,7 +45,7 @@ typedef struct {
 	bool (*iomem_write_string)(void *, uword, uint8_t *, int);
 } CPU_CB;
 
-CPUAMD64 *cpuamd64_new(int _, char *phys_mem, long phys_mem_size, CPU_CB **cb);
+CPUAMD64 *cpuamd64_new(int _, char *phys_mem, int64_t phys_mem_size, CPU_CB **cb);
 void cpuamd64_delete(CPUAMD64 *cpu);
 void cpuamd64_reset(CPUAMD64 *cpu);
 void cpuamd64_reset_pm(CPUAMD64 *cpu, uint32_t start_addr);

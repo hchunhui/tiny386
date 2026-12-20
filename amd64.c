@@ -83,7 +83,7 @@ struct CPUAMD64 {
 	} tlb;
 
 	u8 *phys_mem;
-	long phys_mem_size;
+	uword phys_mem_last;
 
 	long cycle;
 
@@ -770,7 +770,7 @@ static u8 IRAM_ATTR load8(CPUAMD64 *cpu, OptAddr *res)
 	uword addr = res->addr1;
 	if (in_iomem(addr) && cpu->cb.iomem_read8)
 		return cpu->cb.iomem_read8(cpu->cb.iomem, addr);
-	if (unlikely(addr >= cpu->phys_mem_size)) {
+	if (unlikely(addr > cpu->phys_mem_last)) {
 		return 0;
 	}
 	return pload8(cpu, addr);
@@ -780,7 +780,7 @@ static u16 IRAM_ATTR load16(CPUAMD64 *cpu, OptAddr *res)
 {
 	if (in_iomem(res->addr1) && cpu->cb.iomem_read16)
 		return cpu->cb.iomem_read16(cpu->cb.iomem, res->addr1);
-	if (unlikely(res->addr1 >= cpu->phys_mem_size)) {
+	if (unlikely(res->addr1 > cpu->phys_mem_last)) {
 		return 0;
 	}
 	if (likely(res->res == ADDR_OK1))
@@ -793,7 +793,7 @@ static u32 IRAM_ATTR load32(CPUAMD64 *cpu, OptAddr *res)
 {
 	if (in_iomem(res->addr1) && cpu->cb.iomem_read32)
 		return cpu->cb.iomem_read32(cpu->cb.iomem, res->addr1);
-	if (unlikely(res->addr1 >= cpu->phys_mem_size)) {
+	if (unlikely(res->addr1 > cpu->phys_mem_last)) {
 		return 0;
 	}
 	if (likely(res->res == ADDR_OK1)) {
@@ -817,7 +817,7 @@ static u64 IRAM_ATTR load64(CPUAMD64 *cpu, OptAddr *res)
 {
 	if (in_iomem(res->addr1) && cpu->cb.iomem_read64)
 		return cpu->cb.iomem_read64(cpu->cb.iomem, res->addr1);
-	if (unlikely(res->addr1 >= cpu->phys_mem_size)) {
+	if (unlikely(res->addr1 > cpu->phys_mem_last)) {
 		return 0;
 	}
 	if (likely(res->res == ADDR_OK1)) {
@@ -867,7 +867,7 @@ static void IRAM_ATTR store8(CPUAMD64 *cpu, OptAddr *res, u8 val)
 		cpu->cb.iomem_write8(cpu->cb.iomem, addr, val);
 		return;
 	}
-	if (unlikely(addr >= cpu->phys_mem_size)) {
+	if (unlikely(addr > cpu->phys_mem_last)) {
 		return;
 	}
 	pstore8(cpu, addr, val);
@@ -879,7 +879,7 @@ static void IRAM_ATTR store16(CPUAMD64 *cpu, OptAddr *res, u16 val)
 		cpu->cb.iomem_write16(cpu->cb.iomem, res->addr1, val);
 		return;
 	}
-	if (unlikely(res->addr1 >= cpu->phys_mem_size)) {
+	if (unlikely(res->addr1 > cpu->phys_mem_last)) {
 		return;
 	}
 	if (likely(res->res == ADDR_OK1)) {
@@ -896,7 +896,7 @@ static void IRAM_ATTR store32(CPUAMD64 *cpu, OptAddr *res, u32 val)
 		cpu->cb.iomem_write32(cpu->cb.iomem, res->addr1, val);
 		return;
 	}
-	if (unlikely(res->addr1 >= cpu->phys_mem_size)) {
+	if (unlikely(res->addr1 > cpu->phys_mem_last)) {
 		return;
 	}
 	if (likely(res->res == ADDR_OK1)) {
@@ -927,7 +927,7 @@ static void IRAM_ATTR store64(CPUAMD64 *cpu, OptAddr *res, u64 val)
 		cpu->cb.iomem_write64(cpu->cb.iomem, res->addr1, val);
 		return;
 	}
-	if (unlikely(res->addr1 >= cpu->phys_mem_size)) {
+	if (unlikely(res->addr1 > cpu->phys_mem_last)) {
 		return;
 	}
 	if (likely(res->res == ADDR_OK1)) {
@@ -1011,12 +1011,12 @@ static bool IRAM_ATTR peek8(CPUAMD64 *cpu, u8 *val)
 		*val = cpu->cb.iomem_read8(cpu->cb.iomem, paddr);
 		return true;
 	}
-	if (unlikely(paddr >= cpu->phys_mem_size)) {
+	if (unlikely(paddr > cpu->phys_mem_last)) {
 		*val = 0;
 		return true;
 	}
 	*val = pload8(cpu, paddr);
-	if (likely(paddr < cpu->phys_mem_size - 4096 && !in_iomem(paddr + 16))) {
+	if (likely(paddr <= cpu->phys_mem_last - 4096 && !in_iomem(paddr + 16))) {
 		cpu->ifetch.laddr = laddr & (~4095ul);
 		cpu->ifetch.xaddr = paddr ^ laddr;
 	}
@@ -2938,7 +2938,7 @@ static bool call_isr(CPUAMD64 *cpu, int no, bool pusherr, int ext);
 			count = countd; \
 		if (cpu->cb.iomem_write_string && in_iomem(memld.addr1) && \
 		    dir > 0  && in_iomem(memld.addr1 + count - 1) && \
-		    (memls.addr1 | 4095) < cpu->phys_mem_size && \
+		    (memls.addr1 | 4095) <= cpu->phys_mem_last && \
 		    !in_iomem(memls.addr1) && !in_iomem(memls.addr1 | 4095)) { \
 			if (cpu->cb.iomem_write_string( \
 				    cpu->cb.iomem, memld.addr1, \
@@ -3045,7 +3045,7 @@ static bool call_isr(CPUAMD64 *cpu, int no, bool pusherr, int ext);
 		if (countd < count) \
 			count = countd; \
 		if (cpu->cb.io_read_string && dir > 0 && \
-		    (memld.addr1 | 4095) < cpu->phys_mem_size && \
+		    (memld.addr1 | 4095) <= cpu->phys_mem_last && \
 		    !in_iomem(memld.addr1) && !in_iomem(memld.addr1 | 4095)) { \
 			int count1 = cpu->cb.io_read_string( \
 				cpu->cb.io, lreg16(2), \
@@ -3108,7 +3108,7 @@ static bool call_isr(CPUAMD64 *cpu, int no, bool pusherr, int ext);
 		if (counts < count) \
 			count = counts; \
 		if (cpu->cb.io_write_string && dir > 0 && \
-		    (memls.addr1 | 4095) < cpu->phys_mem_size && \
+		    (memls.addr1 | 4095) <= cpu->phys_mem_last && \
 		    !in_iomem(memls.addr1) && !in_iomem(memls.addr1 | 4095)) { \
 			int count1 = cpu->cb.io_write_string( \
 				cpu->cb.io, lreg16(2), \
@@ -4499,7 +4499,7 @@ void cpuamd64_set_vendor(CPUAMD64 *cpu, const char *p)
 	cpu->cpuid.vendor[2] = p[8] | (p[9] << 8) | (p[10] << 16) | (p[11] << 24);
 }
 
-CPUAMD64 *cpuamd64_new(int gen, char *phys_mem, long phys_mem_size, CPU_CB **cb)
+CPUAMD64 *cpuamd64_new(int gen, char *phys_mem, int64_t phys_mem_size, CPU_CB **cb)
 {
 	CPUAMD64 *cpu = malloc(sizeof(CPUAMD64));
 	memset(cpu, 0, sizeof(CPUAMD64));
@@ -4510,7 +4510,7 @@ CPUAMD64 *cpuamd64_new(int gen, char *phys_mem, long phys_mem_size, CPU_CB **cb)
 	cpu->tlb.tab = malloc(sizeof(struct tlb_entry) * tlb_size);
 
 	cpu->phys_mem = (u8 *) phys_mem;
-	cpu->phys_mem_size = phys_mem_size;
+	cpu->phys_mem_last = phys_mem_size - 1;
 
 	cpu->cycle = 0;
 

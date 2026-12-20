@@ -100,8 +100,11 @@ static bool relay_iomem_write_string(void *o, u32 port, uint8_t *buf, int len)
 static void leg32_init(CPUAMD64 *cpu)
 {
 	CPUI386_CB *cbi386;
+	int64_t phys_mem_size = cpu->phys_mem_last + 1;
+	if (phys_mem_size > (1ll << 32))
+		phys_mem_size = 1ll << 32;
 	cpu->cpui386 = cpui386_new(cpu->gen, (char *)cpu->phys_mem,
-				   cpu->phys_mem_size, &cbi386);
+				   phys_mem_size, &cbi386);
 	cpui386_enable_fpu(cpu->cpui386);
 	cbi386->pic = &(cpu->cb);
 	cbi386->pic_read_irq = relay_pic_read_irq;
