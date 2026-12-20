@@ -2527,7 +2527,7 @@ bool fpu_xmmsf32_rm(FPU *fpu, void *cpu, int op, int dst, int seg, uword addr)
 		return false;
 
 	switch (op) {
-	case 0x10: d.u32v[0] = s.u32v[0]; break; // MOVSS
+	case 0x10: d.u32v[0] = s.u32v[0]; d.u32v[1] = d.u32v[2] = d.u32v[3] = 0; break; // MOVSS
 	case 0x2e: case 0x2f: UCOMIsf32(cpu, d, s); return true;
 
 	case 0x58: d = ADDsf32(d, s); break;
@@ -3070,7 +3070,7 @@ bool fpu_xmmsf64_rm(FPU *fpu, void *cpu, int op, int dst, int seg, uword addr)
 		return false;
 
 	switch (op) {
-	case 0x10: d.u64v[0] = s.u64v[0]; break; // MOVSD
+	case 0x10: d.u64v[0] = s.u64v[0]; d.u64v[1] = 0; break; // MOVSD
 	case 0x2e: case 0x2f: UCOMIsf64(cpu, d, s); return true;
 
 	case 0x58: d = ADDsf64(d, s); break;
