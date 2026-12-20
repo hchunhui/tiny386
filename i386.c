@@ -3772,6 +3772,10 @@ static bool verrw_helper(CPUI386 *cpu, int sel, int wr, int *zf)
 
 // 586 and later...
 #define UD0() THROW0(EX_UD);
+#define NOP_Ev() \
+	TRY(fetch8(cpu, &modrm)); \
+	if ((modrm >> 6) != 3) \
+		TRY(modsib(cpu, adsz16, modrm >> 6, modrm & 7, &addr, &curr_seg));
 
 #if defined(I386_ENABLE_SSSE3)
 #define CPUID_SIMD_FEATURE2 0x201
