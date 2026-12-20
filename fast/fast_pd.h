@@ -129,7 +129,7 @@ static bool pd_init(CPUI386 *cpu)
 	static CPUI386 *owner;
 	static const void *mem;
 	static uword cap;
-	const uword ram = cpu->phys_mem_size & ~0xfff;
+	const uword ram = ((uword) cpu->phys_mem_last + 1) & ~0xfff;
 	if (!pd_arena) {
 		if (failed) return false;
 		cap = ram;
