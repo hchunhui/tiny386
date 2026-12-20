@@ -270,7 +270,7 @@ bool fpu_xmm_mr(FPU *fpu, void *cpu, int op, int src, int seg, uword addr);
 			TRY_SSE2(fpu_xmm_get_u64(cpu->fpu, reg)[0] = fpu_xmm_get_u64(cpu->fpu, rm)[0], 1); \
 			TRY_SSE2(fpu_xmm_get_u64(cpu->fpu, reg)[1] = 0, 1); \
 		} else /* F2 */ { \
-			THROW0(EX_NM); \
+			THROW0(EX_UD); \
 		} \
 	} else { \
 		MODSIB(0); \
@@ -294,7 +294,7 @@ bool fpu_xmm_mr(FPU *fpu, void *cpu, int op, int src, int seg, uword addr);
 			TRY_SSE2(x = fpu_xmm_get_u32(cpu->fpu, reg), \
 				 x[0] = lo, x[1] = hi, x[2] = 0, x[3] = 0, 1); \
 		} else /* F2 */ { \
-			THROW0(EX_NM); \
+			THROW0(EX_UD); \
 		} \
 	}
 
@@ -2525,9 +2525,16 @@ bool fpu_xmmsf32_rm(FPU *fpu, void *cpu, int op, int dst, int seg, uword addr)
 	UXMM s;
 	if(!cpu_load32(cpu, seg, addr, s.u32v))
 		return false;
+#ifdef I386_ENABLE_SSE3
+	if (op == 0x12 || op == 0x16) {
+		for (int i = 1; i < 4; i++)
+			if(!cpu_load32(cpu, seg, addr + 4 * i, s.u32v + i))
+				return false;
+	}
+#endif
 
 	switch (op) {
-	case 0x10: d.u32v[0] = s.u32v[0]; break; // MOVSS
+	case 0x10: d.u32v[0] = s.u32v[0]; d.u32v[1] = d.u32v[2] = d.u32v[3] = 0; break; // MOVSS
 	case 0x2e: case 0x2f: UCOMIsf32(cpu, d, s); return true;
 
 	case 0x58: d = ADDsf32(d, s); break;
@@ -3070,7 +3077,7 @@ bool fpu_xmmsf64_rm(FPU *fpu, void *cpu, int op, int dst, int seg, uword addr)
 		return false;
 
 	switch (op) {
-	case 0x10: d.u64v[0] = s.u64v[0]; break; // MOVSD
+	case 0x10: d.u64v[0] = s.u64v[0]; d.u64v[1] = 0; break; // MOVSD
 	case 0x2e: case 0x2f: UCOMIsf64(cpu, d, s); return true;
 
 	case 0x58: d = ADDsf64(d, s); break;
