@@ -270,7 +270,7 @@ bool fpu_xmm_mr(FPU *fpu, void *cpu, int op, int src, int seg, uword addr);
 			TRY_SSE2(fpu_xmm_get_u64(cpu->fpu, reg)[0] = fpu_xmm_get_u64(cpu->fpu, rm)[0], 1); \
 			TRY_SSE2(fpu_xmm_get_u64(cpu->fpu, reg)[1] = 0, 1); \
 		} else /* F2 */ { \
-			THROW0(EX_NM); \
+			THROW0(EX_UD); \
 		} \
 	} else { \
 		MODSIB(0); \
@@ -294,7 +294,7 @@ bool fpu_xmm_mr(FPU *fpu, void *cpu, int op, int src, int seg, uword addr);
 			TRY_SSE2(x = fpu_xmm_get_u32(cpu->fpu, reg), \
 				 x[0] = lo, x[1] = hi, x[2] = 0, x[3] = 0, 1); \
 		} else /* F2 */ { \
-			THROW0(EX_NM); \
+			THROW0(EX_UD); \
 		} \
 	}
 
