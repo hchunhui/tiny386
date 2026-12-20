@@ -2525,6 +2525,13 @@ bool fpu_xmmsf32_rm(FPU *fpu, void *cpu, int op, int dst, int seg, uword addr)
 	UXMM s;
 	if(!cpu_load32(cpu, seg, addr, s.u32v))
 		return false;
+#ifdef I386_ENABLE_SSE3
+	if (op == 0x12 || op == 0x16) {
+		for (int i = 1; i < 4; i++)
+			if(!cpu_load32(cpu, seg, addr + 4 * i, s.u32v + i))
+				return false;
+	}
+#endif
 
 	switch (op) {
 	case 0x10: d.u32v[0] = s.u32v[0]; d.u32v[1] = d.u32v[2] = d.u32v[3] = 0; break; // MOVSS
