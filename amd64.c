@@ -1,5 +1,8 @@
 // "pure" 64bit x86 cpu
-// long mode only, no compat mode, no rarely used features
+// long mode only, no rarely used features
+// limited legacy mode support (with amd64_leg32.inc)
+// limited compat mode support (with amd64_comp32.inc)
+
 #ifdef USE_AMD64
 #include "amd64.h"
 #include <inttypes.h>
@@ -1243,6 +1246,8 @@ static bool set_seg(CPUAMD64 *cpu, int seg, int sel)
 			THROW(EX_GP, 0);
 #else
 		if (comp32 != cpu->comp32) {
+			if (comp32 && !((w2 >> 8) & SEG_D_BIT))
+				THROW(EX_GP, sel & ~0x3);
 			cpu->comp32 = comp32;
 			cpu->comp32_sw = true;
 		}
@@ -1564,7 +1569,7 @@ static bool set_seg(CPUAMD64 *cpu, int seg, int sel)
 		INST ## d(0, imm32, lreg32, sreg32, limm, 0) \
 	}
 
-#define ALOb(rwm, INST) \
+#define ALOb_(rwm, INST) \
 	if (adsz32) { \
 		u32 addr32; \
 		TRY(fetch32(cpu, &addr32)); \
@@ -1580,7 +1585,7 @@ static bool set_seg(CPUAMD64 *cpu, int seg, int sel)
 	TRY(translate8(cpu, &meml, rwm, curr_seg, addr)); \
 	INST(0, &meml, lreg8, sreg8, laddr8, saddr8)
 
-#define AXOv(rwm, INST) \
+#define AXOv_(rwm, INST) \
 	if (adsz32) { \
 		u32 addr32; \
 		TRY(fetch32(cpu, &addr32)); \
@@ -1604,7 +1609,7 @@ static bool set_seg(CPUAMD64 *cpu, int seg, int sel)
 		INST ## d(0, &meml, lreg32, sreg32, laddr32, saddr32) \
 	}
 
-#define ObAL(rwm, INST) \
+#define ObAL_(rwm, INST) \
 	if (adsz32) { \
 		u32 addr32; \
 		TRY(fetch32(cpu, &addr32)); \
@@ -1620,7 +1625,7 @@ static bool set_seg(CPUAMD64 *cpu, int seg, int sel)
 	TRY(translate8(cpu, &meml, rwm, curr_seg, addr)); \
 	INST(&meml, 0, laddr8, saddr8, lreg8, sreg8)
 
-#define OvAX(rwm, INST) \
+#define OvAX_(rwm, INST) \
 	if (adsz32) { \
 		u32 addr32; \
 		TRY(fetch32(cpu, &addr32)); \
@@ -1643,6 +1648,11 @@ static bool set_seg(CPUAMD64 *cpu, int seg, int sel)
 		TRY(translate32(cpu, &meml, rwm, curr_seg, addr)); \
 		INST ## d(&meml, 0, laddr32, saddr32, lreg32, sreg32) \
 	}
+
+#define ALOb(rwm, INST) ALOb_(rwm, INST)
+#define AXOv(rwm, INST) AXOv_(rwm, INST)
+#define ObAL(rwm, INST) ObAL_(rwm, INST)
+#define OvAX(rwm, INST) OvAX_(rwm, INST)
 
 #define PlusRegv(rwm, INST) \
 	int rm = b1 & 7; \
@@ -3139,43 +3149,28 @@ static bool call_isr(CPUAMD64 *cpu, int no, bool pusherr, int ext);
 #define OUTSb() OUTS_helper(8)
 #define OUTS() if (unlikely(opsz16)) { OUTS_helper(16) } else { OUTS_helper(32) }
 
-#define JCXZb(i, li, _) \
+#define JCXZb_(ABIT, i, li, _) \
 	sword d = sext8(li(i)); \
-	if (adsz32) { \
-		if (lreg32(1) == 0) cpu->next_ip += d; \
+	if (adsz ## ABIT) { \
+		if (lreg ## ABIT(1) == 0) cpu->next_ip += d; \
 	} else { \
 		if (lreg64(1) == 0) cpu->next_ip += d; \
 	}
 
-#define LOOPb(i, li, _) \
+#define LOOPb_(ABIT, cond, i, li, _) \
 	sword d = sext8(li(i)); \
-	if (adsz32) { \
-		sreg32(1, lreg32(1) - 1); \
-		if (lreg32(1)) cpu->next_ip += d; \
+	if (adsz ## ABIT) { \
+		sreg ## ABIT(1, lreg ## ABIT(1) - 1); \
+		if (lreg ## ABIT(1) && (cond)) cpu->next_ip += d; \
 	} else { \
 		sreg64(1, lreg64(1) - 1); \
 		if (lreg64(1)) cpu->next_ip += d; \
 	}
 
-#define LOOPEb(i, li, _) \
-	sword d = sext8(li(i)); \
-	if (adsz32) { \
-		sreg32(1, lreg32(1) - 1); \
-		if (lreg32(1) && get_ZF(cpu)) cpu->next_ip += d; \
-	} else { \
-		sreg64(1, lreg64(1) - 1); \
-		if (lreg64(1) && get_ZF(cpu)) cpu->next_ip += d; \
-	}
-
-#define LOOPNEb(i, li, _) \
-	sword d = sext8(li(i)); \
-	if (adsz32) { \
-		sreg32(1, lreg32(1) - 1); \
-		if (lreg32(1) && !get_ZF(cpu)) cpu->next_ip += d; \
-	} else { \
-		sreg64(1, lreg64(1) - 1); \
-		if (lreg64(1) && !get_ZF(cpu)) cpu->next_ip += d; \
-	}
+#define JCXZb(i, li, _) JCXZb_(32, i, li, _)
+#define LOOPb(i, li, _) LOOPb_(32, 1, i, li, _)
+#define LOOPEb(i, li, _) LOOPb_(32, get_ZF(cpu), i, li, _)
+#define LOOPNEb(i, li, _) LOOPb_(32, !get_ZF(cpu), i, li, _)
 
 #define COND() \
 	int cond; \

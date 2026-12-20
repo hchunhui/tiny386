@@ -1,5 +1,8 @@
-static inline bool modsib_comp32(CPUAMD64 *cpu, int adsz32, int rex, int mod, int rm, uword *addr)
+#define NO_ADSZ16(...) if (unlikely(adsz16)) { THROW(EX_GP, 0); } else { __VA_ARGS__ }
+
+static inline bool modsib_comp32(CPUAMD64 *cpu, int adsz32, int rex, int mod, int rm, uword *addr, int adsz16)
 {
+	NO_ADSZ16();
 	if (rm == 4) {
 		u8 sib;
 		TRY(fetch8(cpu, &sib));
@@ -41,7 +44,7 @@ static inline bool modsib_comp32(CPUAMD64 *cpu, int adsz32, int rex, int mod, in
 
 #define GEN___GE_helper_comp32(BIT) \
 static bool IRAM_ATTR __GE_helper ## BIT ## _comp32 \
-(CPUAMD64 *cpu, int adsz32, int rex, int curr_seg, int *reg, u ## BIT *opr) \
+(CPUAMD64 *cpu, int adsz32, int rex, int curr_seg, int *reg, u ## BIT *opr, int adsz16) \
 { \
 	uword addr; \
 	OptAddr meml; \
@@ -55,7 +58,7 @@ static bool IRAM_ATTR __GE_helper ## BIT ## _comp32 \
 		if (rex & REX_B) rm |= 8; \
 		*opr = lreg ## BIT(rm); \
 	} else { \
-		TRY(modsib_comp32(cpu, adsz32, rex, mod, rm, &addr)); \
+		TRY(modsib_comp32(cpu, adsz32, rex, mod, rm, &addr, adsz16)); \
 		TRY(translate ## BIT(cpu, &meml, 1, curr_seg, addr)); \
 		*opr = laddr ## BIT(&meml); \
 	} \
@@ -355,12 +358,62 @@ static void __sysenter(CPUAMD64 *cpu, int pl, int cs, bool comp32)
 	set_sp(sp + BYTE * 8);
 #define POPA() POPA_helper(32, 4)
 
-#define modsib modsib_comp32
-#define modsib_off(a, b, c, d, e, f, g) modsib_comp32(a, b, c, d, e, f)
-#define __GE_helper8 __GE_helper8_comp32
-#define __GE_helper16 __GE_helper16_comp32
-#define __GE_helper32 __GE_helper32_comp32
-#define __GE_helper64 __GE_helper64_comp32
+#undef JCXZb
+#undef LOOPb
+#undef LOOPEb
+#undef LOOPNEb
+#define JCXZb(i, li, _) JCXZb_(16, i, li, _)
+#define LOOPb(i, li, _) LOOPb_(16, 1, i, li, _)
+#define LOOPEb(i, li, _) LOOPb_(16, get_ZF(cpu), i, li, _)
+#define LOOPNEb(i, li, _) LOOPb_(16, !get_ZF(cpu), i, li, _)
+
+#undef STOSb
+#undef LODSb
+#undef SCASb
+#undef MOVSb
+#undef CMPSb
+#undef STOS
+#undef LODS
+#undef SCAS
+#undef MOVS
+#undef CMPS
+#define STOSb() NO_ADSZ16(STOS_helper(8))
+#define LODSb() NO_ADSZ16(LODS_helper(8))
+#define SCASb() NO_ADSZ16(SCAS_helper(8))
+#define MOVSb() NO_ADSZ16(MOVS_helper(8))
+#define CMPSb() NO_ADSZ16(CMPS_helper(8))
+#define STOS() NO_ADSZ16(if (unlikely(opsz16)) { STOS_helper(16) } else { STOS_helper(32) })
+#define LODS() NO_ADSZ16(if (unlikely(opsz16)) { LODS_helper(16) } else { LODS_helper(32) })
+#define SCAS() NO_ADSZ16(if (unlikely(opsz16)) { SCAS_helper(16) } else { SCAS_helper(32) })
+#define MOVS() NO_ADSZ16(if (unlikely(opsz16)) { MOVS_helper(16) } else { MOVS_helper(32) })
+#define CMPS() NO_ADSZ16(if (unlikely(opsz16)) { CMPS_helper(16) } else { CMPS_helper(32) })
+
+#undef INSb
+#undef INS
+#undef OUTSb
+#undef OUTS
+#define INSb() NO_ADSZ16(INS_helper(8))
+#define INS() NO_ADSZ16(if (unlikely(opsz16)) { INS_helper(16) } else { INS_helper(32) })
+#define OUTSb() NO_ADSZ16(OUTS_helper(8))
+#define OUTS() NO_ADSZ16(if (unlikely(opsz16)) { OUTS_helper(16) } else { OUTS_helper(32) })
+
+#undef ALOb
+#undef AXOv
+#undef ObAL
+#undef OvAX
+#define ALOb(rwm, INST) NO_ADSZ16(ALOb_(rwm, INST))
+#define AXOv(rwm, INST) NO_ADSZ16(AXOv_(rwm, INST))
+#define ObAL(rwm, INST) NO_ADSZ16(ObAL_(rwm, INST))
+#define OvAX(rwm, INST) NO_ADSZ16(OvAX_(rwm, INST))
+
+#define adsz32 true
+#define rex 0
+#define modsib(a, b, c, d, e, f)  modsib_comp32(a, b, c, d, e, f, adsz16)
+#define modsib_off(a, b, c, d, e, f, g) modsib_comp32(a, b, c, d, e, f, adsz16)
+#define __GE_helper8(a, b, c, d, e, f) __GE_helper8_comp32(a, b, c, d, e, f, adsz16)
+#define __GE_helper16(a, b, c, d, e, f) __GE_helper16_comp32(a, b, c, d, e, f, adsz16)
+#define __GE_helper32(a, b, c, d, e, f) __GE_helper32_comp32(a, b, c, d, e, f, adsz16)
+#define __GE_helper64(a, b, c, d, e, f) __GE_helper64_comp32(a, b, c, d, e, f, adsz16)
 static bool IRAM_ATTR_CPU_EXEC1 comp32_exec1(CPUAMD64 *cpu, int stepcount)
 {
 #ifndef AMD64_OPT2
@@ -404,8 +457,7 @@ static bool IRAM_ATTR_CPU_EXEC1 comp32_exec1(CPUAMD64 *cpu, int stepcount)
 #endif
 	// prefix
 	bool opsz16 = false;
-	bool adsz32 = true;
-	u8 rex = 0;
+	bool adsz16 = false;
 	int rep = 0;
 	/*bool lock = false;*/
 	int curr_seg = -1;
@@ -424,7 +476,7 @@ static bool IRAM_ATTR_CPU_EXEC1 comp32_exec1(CPUAMD64 *cpu, int stepcount)
 		HANDLE_PREFIX(0x64, curr_seg = SEG_FS)
 		HANDLE_PREFIX(0x65, curr_seg = SEG_GS)
 		HANDLE_PREFIX(0x66, opsz16 = true)
-		HANDLE_PREFIX(0x67, THROW0(EX_UD))
+		HANDLE_PREFIX(0x67, adsz16 = true)
 		HANDLE_PREFIX(0xf3, rep = 1) // REP
 		HANDLE_PREFIX(0xf2, rep = 2) // REPNE
 		HANDLE_PREFIX(0xf0, /*lock = true*/)
@@ -480,7 +532,7 @@ static bool IRAM_ATTR_CPU_EXEC1 comp32_exec1(CPUAMD64 *cpu, int stepcount)
 		HANDLE_PREFIX(64, curr_seg = SEG_FS)
 		HANDLE_PREFIX(65, curr_seg = SEG_GS)
 		HANDLE_PREFIX(66, opsz16 = true)
-		HANDLE_PREFIX(67, THROW0(EX_UD))
+		HANDLE_PREFIX(67, adsz16 = true)
 		HANDLE_PREFIX(f3, rep = 1) // REP
 		HANDLE_PREFIX(f2, rep = 2) // REPNE
 		HANDLE_PREFIX(f0, /*lock = true*/)
@@ -675,6 +727,8 @@ GRPEND
 	}
 	return true;
 }
+#undef rex
+#undef adsz32
 #undef modsib
 #undef modsib_off
 #undef __GE_helper8
