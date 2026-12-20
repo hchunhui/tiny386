@@ -84,7 +84,7 @@ static noinline u8 *ftlb_miss(CPUI386 *cpu, uword lin, int size, int write)
 	} else {
 		paddr = pg << 12;
 	}
-	if (in_iomem(paddr) || paddr >= (uword) cpu->phys_mem_size)
+	if (in_iomem(paddr) || paddr > (uword) cpu->phys_mem_last)
 		return NULL;
 	uintptr_t delta = (uintptr_t) cpu->phys_mem + paddr - (pg << 12);
 	if (e->delta != delta || e->rtag != pg)
@@ -306,7 +306,7 @@ static noinline bool fast_window(CPUI386 *cpu, uword eip, struct fast_win *w)
 			host = (u8 *) (uintptr_t) (lin + e->delta);
 		else if (!(host = ftlb_miss(cpu, lin, 1, 0)))
 			return false;
-		if ((uword) (host - cpu->phys_mem) >= (uword) cpu->phys_mem_size)
+		if ((uword) (host - cpu->phys_mem) > (uword) cpu->phys_mem_last)
 			return false;
 		start = host - (lin & 0xfff);
 		size = 4096;
@@ -314,16 +314,16 @@ static noinline bool fast_window(CPUI386 *cpu, uword eip, struct fast_win *w)
 		uword b0, b1;
 		if (lin < 0xa0000) {
 			b0 = 0;
-			b1 = 0xa0000;
-		} else if (lin >= 0xc0000 && lin < (uword) cpu->phys_mem_size) {
+			b1 = 0xa0000 - 1;
+		} else if (lin >= 0xc0000 && lin <= (uword) cpu->phys_mem_last) {
 			b0 = 0xc0000;
-			b1 = cpu->phys_mem_size;
+			b1 = cpu->phys_mem_last;
 		} else {
 			return false;
 		}
 		start = cpu->phys_mem + b0;
 		host = cpu->phys_mem + lin;
-		size = b1 - b0;
+		size = b1 - b0 + 1;
 	}
 	if ((uword) (host - start) >= size - 15)
 		return false;

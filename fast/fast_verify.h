@@ -83,7 +83,7 @@ static bool fv_check(CPUI386 *cpu, uword fast_eip)
 				have = translate_laddr(cpu, &a, 1, lin + i, 1, 0);
 				pa = a.addr1;
 			}
-			have = have && pa < (uword) cpu->phys_mem_size;
+			have = have && pa <= (uword) cpu->phys_mem_last;
 			if (have) q[i] = cpu->phys_mem[pa];
 		}
 		if (!(have && (q[0] & ~1) == 0x74 &&
@@ -117,7 +117,7 @@ static bool fv_check(CPUI386 *cpu, uword fast_eip)
 			uword pa = lin + i;
 			if ((cpu->cr0 & CR0_PG) && !translate_laddr(cpu, &a, 1, lin + i, 1, 0)) pa = (uword) -1;
 			else if (cpu->cr0 & CR0_PG) pa = a.addr1;
-			fprintf(stderr, " %02x", pa < (uword) cpu->phys_mem_size ? cpu->phys_mem[pa] : 0xff);
+			fprintf(stderr, " %02x", pa <= (uword) cpu->phys_mem_last ? cpu->phys_mem[pa] : 0xff);
 		}
 		fprintf(stderr, "\n");
 		fv_dump("before ", &fv_snap, fv_ins);
